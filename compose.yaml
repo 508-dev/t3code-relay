@@ -1,0 +1,18 @@
+services:
+  rendezvous:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:35082:35082"
+    volumes:
+      - ./devices:/devices:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 40
+    mem_limit: 192m
+    cpus: 0.5
+    logging:
+      options:
+        max-size: 2m
+        max-file: "2"
