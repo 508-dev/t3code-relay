@@ -1,0 +1,4 @@
+*.key
+*.pem
+devices/
+.env*
