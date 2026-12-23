@@ -1,3 +1,13 @@
 *
 !code508.mjs
 !transport.mjs
+!management.mjs
+!registry.mjs
+!broker.mjs
+!endpoint.mjs
+!enroll.mjs
+!package*.json
+!public/
+!public/**
+!test/
+!test/issuer.mjs
