@@ -2,3 +2,7 @@
 *.pem
 devices/
 .env*
+
+node_modules/
+*.sqlite*
+.stage/

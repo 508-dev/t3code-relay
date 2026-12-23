@@ -2,6 +2,11 @@
 
 A self-hosted, experimental connection for two devices running a local coding environment. The host serves its own web client. The client runs a small Node connector and opens that web client on loopback. No vendor account, hosted JavaScript or hosted relay is required. This is an independent project, unaffiliated with and not endorsed by T3 Tools, Inc. It does not implement the T3 Connect protocol.
 
+## Choose a deployment
+
+- **[Private team relay](docs/managed.md)** adds OIDC sign-in, self-service approval of your own computers, usage reporting, rotation and live revocation. Start with the [pairing guide](docs/managed.md#pair-your-mac-and-linux-host).
+- **File-based relay** keeps the original operator-managed pairs. The rest of this page describes that mode.
+
 ## Trust model
 
 - The direct route uses TLS 1.3 with mutual certificate authentication on a Tailscale IPv4 address. Both devices check the exact peer certificate. The host address range check is a guardrail, not proof of tailnet membership.
