@@ -56,7 +56,15 @@ test(
     t.after(() => {
       for (const s of listeners) if (s.listening) s.close();
     });
-    await listen(app, { host: local, port: appPort });
+    // Never bind or dial the production app port in this fixture.
+    const fixture = await listen(app, { host: local, port: 0 });
+    const connect = net.connect;
+    t.mock.method(net, "connect", (port, ...args) =>
+      connect(
+        port === appPort && args[0] === local ? fixture.port : port,
+        ...args,
+      ),
+    );
     async function open(s, port = 0) {
       listeners.push(s);
       return {

@@ -8,6 +8,7 @@ import {
   client,
   host,
   rendezvous,
+  readPairs,
   listen,
   local,
   appPort,
@@ -64,10 +65,22 @@ function tailnet(ip) {
 export async function main([mode, dir, ip = "-", broker = "-"]) {
   if (mode === "init")
     return console.log("Public fingerprint", initialize(dir));
+  if (mode === "pairs") {
+    console.log(JSON.stringify(readPairs(dir).pairs, null, 2));
+    return;
+  }
   if (mode === "relay") {
     const address = ip === "-" ? local : ip;
     if (!isIPv4(address)) throw Error("Expected a relay bind IPv4 address");
-    await listen(rendezvous(dir), { host: address, port: relayPort });
+    const server = rendezvous(dir);
+    process.on("SIGHUP", () => {
+      try {
+        console.log("Reloaded certificate pairs:", server.reloadPairs());
+      } catch {
+        console.error("Rejected pair list. Previous approvals still active.");
+      }
+    });
+    await listen(server, { host: address, port: relayPort });
     return console.log("Rendezvous listening", address, relayPort);
   }
   const id = identity(dir, broker !== "-");

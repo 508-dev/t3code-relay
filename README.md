@@ -42,10 +42,19 @@ On a separate trusted administration machine or the relay host, create the broke
 4. On each device with existing authorized SSH access to the broker, run `ssh -NT -o ExitOnForwardFailure=yes -L 127.0.0.1:35082:127.0.0.1:35082 BROKER_ALIAS`. Use a verified SSH host key and a route independent of Tailscale. Do not grant a shell account merely to use this service.
 5. Append `127.0.0.1` to the host and client commands above. For relay-only operation replace the Tailscale address with `-`. Both devices must be able to reach the broker.
 
-To revoke, remove both public files for the pair from the devices directory and restart the broker with `docker compose restart rendezvous`. This disconnects active pairs. Also stop both endpoint connectors, remove peer trust and revoke the application's paired session. Revoking broker access alone cannot revoke a direct connection. Rotate by generating fresh identities and repeating verification. Stop the example with `docker compose down`.
+## Manage approved devices
+
+An operator with write access to the broker’s devices directory approves a pair. There is no web admin endpoint or self-enrollment. Keep this directory outside the image, readable by the container and writable only by the operator.
+
+1. Check both device fingerprints with the owners. Give each pair a unique name. Copy the host and client **public** certificates to matching files such as `studio.host.pem` and `studio.client.pem`. Each device can belong to one pair. To revoke a pair, move both files outside the directory.
+2. Check the complete proposed list with `docker compose exec -T rendezvous node code508.mjs pairs /devices`. This reads the files on disk. It shows the pair names and both fingerprints.
+3. On a broker built with reload support, apply the list with `docker compose kill -s SIGHUP rendezvous`. Check `docker compose logs --tail 10 rendezvous` for **Reloaded certificate pairs** and the expected count. Older brokers need a one-time upgrade before using this signal. Sending it to an older build may stop the process.
+4. A rejected update leaves the last approved list active. Correct the files and retry. For urgent revocation, stop the service if you cannot confirm the reload. Keep a known-good copy of the complete list before editing.
+
+Reload closes the waiting and active connections of removed or reassigned devices. Other pairs stay connected. A broker reload does not rotate the broker’s own certificate or change direct routes. For full revocation, also stop both endpoint connectors, remove peer trust and revoke the application session. Stop the example with `docker compose down`.
 
 ## Verification
 
-Run `node --test test.mjs` in an isolated environment with port 35080 free. It exercises direct access, rejection, fallback, HTTP, WebSocket upgrade, opaque payloads and direct recovery. For integration, set `CODE508_SOURCE` to the patched build worktree and run `node --test integration.mjs` **inside a network-isolated disposable test environment**. It checks rejection of wildcard binds, the web page and the unauthenticated session boundary. The two test files require sequential execution.
+Run `node --test test.mjs reload.test.mjs`. The fixtures use disposable identities and ephemeral loopback ports. They cover direct access, rejection, fallback, HTTP, WebSocket upgrade, opaque payloads, direct recovery and live pair updates. For integration, set `CODE508_SOURCE` to the patched build worktree and run `node --test integration.mjs` **inside a network-isolated disposable test environment** with port 35080 free.
 
 The optional `smoke.mjs` uses a disposable pair for an operator-controlled live round trip. Run `node smoke.mjs init DIRECTORY` with a new empty private directory. Enroll its a and b public certificates as a temporary pair, place the public broker certificate at DIRECTORY/relay.pem and run `node smoke.mjs test DIRECTORY` with the SSH forward active. Revoke the temporary pair immediately afterwards.
