@@ -54,42 +54,61 @@ function joinStreams(a, b) {
 
 // A separate outer TLS connection enforces admission. The broker derives
 // the channel from its admin-managed certificate pairs, never from wire input.
-export function rendezvous(dir) {
+export function readPairs(dir) {
   const ca = [];
   const peers = new Map();
-  const queues = new Map();
+  const pairs = [];
   const files = readdirSync(dir);
-  for (const name of files.filter((x) => x.endsWith(".host.pem"))) {
+  const hosts = files.filter((x) => x.endsWith(".host.pem")).sort();
+  const clients = files.filter((x) => x.endsWith(".client.pem"));
+  if (hosts.length !== clients.length) throw Error("Incomplete pair list");
+  for (const name of hosts) {
     const ids = [name, name.replace(/\.host\.pem$/, ".client.pem")].map(
       (file) => {
         const bytes = readFileSync(join(dir, file));
         const cert = new X509Certificate(bytes);
-        if (cert.ca || peers.has(cert.fingerprint256))
+        if (
+          cert.ca ||
+          peers.has(cert.fingerprint256) ||
+          bytes.toString().replaceAll("\r\n", "\n").trim() !==
+            cert.toString().trim()
+        )
           throw Error("Expected distinct end devices");
-        ca.push(bytes);
+        ca.push(cert.toString());
         return cert.fingerprint256;
       },
     );
     if (ids[0] === ids[1]) throw Error("Cannot pair a device with itself");
-    for (const [i, id] of ids.entries()) {
-      peers.set(id, ids[1 - i]);
-      queues.set(id, new Set());
-    }
+    pairs.push({ name: name.slice(0, -9), host: ids[0], client: ids[1] });
+    for (const [i, id] of ids.entries()) peers.set(id, ids[1 - i]);
   }
+  return { peers, ca, pairs };
+}
+
+export function rendezvous(dir) {
+  const credentials = {
+    cert: readFileSync(join(dir, "device.pem")),
+    key: readFileSync(join(dir, "device.key")),
+    minVersion: "TLSv1.3",
+  };
+  const initial = readPairs(dir);
+  let peers = initial.peers;
+  const queues = new Map([...peers.keys()].map((id) => [id, new Set()]));
+  const admitted = new Map();
   const server = tls.createServer(
     {
-      cert: readFileSync(join(dir, "device.pem")),
-      key: readFileSync(join(dir, "device.key")),
-      ca,
+      ...credentials,
+      ca: initial.ca,
       requestCert: true,
       rejectUnauthorized: true,
-      minVersion: "TLSv1.3",
       handshakeTimeout: 6000,
     },
     (s) => {
       watch(s);
       const id = s.getPeerCertificate().fingerprint256;
       if (!s.authorized || !peers.has(id)) return s.destroy();
+      admitted.set(s, id);
+      s.once("close", () => admitted.delete(s));
       const other = queues.get(peers.get(id));
       const mate = other.values().next().value;
       if (!mate) {
@@ -107,6 +126,23 @@ export function rendezvous(dir) {
       joinStreams(mate, s);
     },
   );
+  // An operator explicitly reloads the entire allowlist after staging both files.
+  // An invalid snapshot must leave both the TLS context and routing table alone.
+  server.reloadPairs = () => {
+    const next = readPairs(dir);
+    server.setSecureContext({ ...credentials, ca: next.ca });
+    for (const [socket, id] of admitted) {
+      if (next.peers.get(id) !== peers.get(id)) socket.destroy();
+    }
+    for (const id of queues.keys()) {
+      if (next.peers.get(id) !== peers.get(id)) queues.delete(id);
+    }
+    for (const id of next.peers.keys()) {
+      if (!queues.has(id)) queues.set(id, new Set());
+    }
+    peers = next.peers;
+    return next.pairs.length;
+  };
   server.maxConnections = 128;
   return server;
 }
